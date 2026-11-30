@@ -7,6 +7,7 @@ import com.stripe.model.Event;
 import com.stripe.model.EventDataObjectDeserializer;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.Webhook;
+import com.stripe.param.RefundCreateParams;
 import com.stripe.param.checkout.SessionCreateParams;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -56,6 +57,9 @@ public class PaymentService {
             validatePayableState(payment);
         } else if (dto.status() == Payment.PaymentStatus.REFUNDED
                 || dto.status() == Payment.PaymentStatus.REFUND_PENDING) {
+            if (payment.getPaymentMethod() == Payment.PaymentMethod.STRIPE) {
+                throw new ConflictException("Use PATCH /api/admin/payments/{id}/refund for Stripe refunds");
+            }
             validateRefundableState(payment);
         }
 
@@ -326,9 +330,45 @@ public class PaymentService {
             throw new ConflictException("Only payments with REFUND_PENDING status can be confirmed as refunded");
         }
 
+        boolean isStripe = payment.getPaymentMethod() == Payment.PaymentMethod.STRIPE
+                || (payment.getExternalTransactionId() != null && payment.getExternalTransactionId().startsWith("cs_"));
+
+        if (isStripe) {
+            processStripeRefund(payment);
+        }
+
         payment.setStatus(Payment.PaymentStatus.REFUNDED);
         payment.setRefundedAt(LocalDateTime.now());
         return paymentRepository.save(payment);
+    }
+
+    private void processStripeRefund(Payment payment) {
+        String sessionId = payment.getExternalTransactionId();
+        if (sessionId == null || sessionId.isBlank()) {
+            throw new IllegalStateException("Missing Stripe session ID for payment: " + payment.getId());
+        }
+
+        try {
+            Session session = stripeClient.checkout().sessions().retrieve(sessionId);
+            String paymentIntentId = session.getPaymentIntent();
+
+            if (paymentIntentId == null) {
+                throw new IllegalStateException("PaymentIntent not found for Stripe session: " + sessionId);
+            }
+
+            long refundAmountInKopecks = payment.getAmount().multiply(new BigDecimal(100)).longValue();
+
+            RefundCreateParams params = RefundCreateParams.builder()
+                    .setPaymentIntent(paymentIntentId)
+                    .setAmount(refundAmountInKopecks)
+                    .build();
+
+            stripeClient.refunds().create(params);
+            log.info("Stripe refund succeeded for payment {} (amount: {} UAH)", payment.getId(), payment.getAmount());
+        } catch (StripeException e) {
+            log.error("Stripe refund failed for payment {}: {}", payment.getId(), e.getMessage());
+            throw new ConflictException("Stripe refund failed: " + e.getMessage());
+        }
     }
 
     private Payment updatePaymentFields(Payment payment, Payment.PaymentStatus status, Payment.PaymentMethod method) {
@@ -376,14 +416,24 @@ public class PaymentService {
 
         if ("checkout.session.completed".equals(event.getType())) {
             EventDataObjectDeserializer dataObjectDeserializer = event.getDataObjectDeserializer();
-            if (dataObjectDeserializer.getObject().isPresent()
-                    && dataObjectDeserializer.getObject().get() instanceof Session session) {
+            com.stripe.model.StripeObject stripeObject = null;
 
+            if (dataObjectDeserializer.getObject().isPresent()) {
+                stripeObject = dataObjectDeserializer.getObject().get();
+            } else {
+                try {
+                    stripeObject = dataObjectDeserializer.deserializeUnsafe();
+                } catch (Exception e) {
+                    log.error("Failed to deserialize Stripe event object", e);
+                }
+            }
+
+            if (stripeObject instanceof Session session) {
                 if ("paid".equals(session.getPaymentStatus())) {
                     List<Payment> payments = paymentRepository.findAllByExternalTransactionId(session.getId());
                     if (payments.isEmpty()) {
                         log.warn("Payments not found for Stripe session ID: {}", session.getId());
-                    } else  {
+                    } else {
                         for (Payment payment : payments) {
                             if (payment.getStatus() != Payment.PaymentStatus.PAID) {
                                 updatePaymentFields(payment, Payment.PaymentStatus.PAID, Payment.PaymentMethod.STRIPE);
@@ -393,7 +443,10 @@ public class PaymentService {
                         }
                     }
                 }
+            } else {
+                log.warn("Could not deserialize Session from Stripe event {}", event.getId());
             }
         }
+
     }
 }
