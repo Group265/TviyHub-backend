@@ -54,6 +54,9 @@ public class PaymentService {
 
         if (dto.status() == Payment.PaymentStatus.PAID) {
             validatePayableState(payment);
+        } else if (dto.status() == Payment.PaymentStatus.REFUNDED
+                || dto.status() == Payment.PaymentStatus.REFUND_PENDING) {
+            validateRefundableState(payment);
         }
 
         return updatePaymentFields(payment, dto.status(), dto.paymentMethod());
@@ -253,6 +256,36 @@ public class PaymentService {
             throw new ConflictException("Cannot pay for a cancelled subscription.");
         }
     }
+
+    private void validateRefundableState(Payment payment) {
+        if (payment.getStatus() == Payment.PaymentStatus.REFUNDED) {
+            throw new ConflictException("Payment is already refunded.");
+        }
+
+        LocalDateTime now = LocalDateTime.now(KYIV_ZONE);
+
+        if (payment.getBooking() != null) {
+            Booking booking = payment.getBooking();
+            if (booking.getStatus() == Booking.BookingStatus.COMPLETED) {
+                throw new ConflictException("Cannot refund a completed booking.");
+            }
+            LocalTime end = booking.getEndTime() != null ? booking.getEndTime() : LocalTime.of(19, 0);
+            LocalDateTime bookingEnd = LocalDateTime.of(booking.getBookingDate(), end);
+            if (!bookingEnd.isAfter(now)) {
+                throw new ConflictException("Cannot refund an already completed booking.");
+            }
+        }
+
+        if (payment.getSubscription() != null) {
+            Subscription sub = payment.getSubscription();
+            if (sub.getStatus() == Subscription.SubscriptionStatus.EXPIRED
+                    || sub.getStatus() == Subscription.SubscriptionStatus.CANCELLED
+                    || sub.getEndDate().isBefore(now.toLocalDate())) {
+                throw new ConflictException("Cannot refund a finished or cancelled subscription.");
+            }
+        }
+    }
+
 
     private long calculateStripeExpiresAt(Payment payment) {
         ZonedDateTime now = ZonedDateTime.now(KYIV_ZONE);
