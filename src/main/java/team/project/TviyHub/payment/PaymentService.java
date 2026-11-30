@@ -7,6 +7,7 @@ import com.stripe.model.Event;
 import com.stripe.model.EventDataObjectDeserializer;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.Webhook;
+import com.stripe.param.RefundCreateParams;
 import com.stripe.param.checkout.SessionCreateParams;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -326,8 +327,41 @@ public class PaymentService {
             throw new ConflictException("Only payments with REFUND_PENDING status can be confirmed as refunded");
         }
 
+        if (payment.getPaymentMethod() == Payment.PaymentMethod.STRIPE) {
+            processStripeRefund(payment);
+        }
+
         payment.setStatus(Payment.PaymentStatus.REFUNDED);
         return paymentRepository.save(payment);
+    }
+
+    private void processStripeRefund(Payment payment) {
+        String sessionId = payment.getExternalTransactionId();
+        if (sessionId == null || sessionId.isBlank()) {
+            throw new IllegalStateException("Missing Stripe session ID for payment: " + payment.getId());
+        }
+
+        try {
+            Session session = stripeClient.checkout().sessions().retrieve(sessionId);
+            String paymentIntentId = session.getPaymentIntent();
+
+            if (paymentIntentId == null) {
+                throw new IllegalStateException("PaymentIntent not found for Stripe session: " + sessionId);
+            }
+
+            long refundAmountInKopecks = payment.getAmount().multiply(new BigDecimal(100)).longValue();
+
+            RefundCreateParams params = RefundCreateParams.builder()
+                    .setPaymentIntent(paymentIntentId)
+                    .setAmount(refundAmountInKopecks)
+                    .build();
+
+            stripeClient.refunds().create(params);
+            log.info("Stripe refund succeeded for payment {} (amount: {} UAH)", payment.getId(), payment.getAmount());
+        } catch (StripeException e) {
+            log.error("Stripe refund failed for payment {}: {}", payment.getId(), e.getMessage());
+            throw new ConflictException("Stripe refund failed: " + e.getMessage());
+        }
     }
 
     private Payment updatePaymentFields(Payment payment, Payment.PaymentStatus status, Payment.PaymentMethod method) {
