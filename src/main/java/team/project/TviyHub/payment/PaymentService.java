@@ -338,7 +338,7 @@ public class PaymentService {
         }
 
         payment.setStatus(Payment.PaymentStatus.REFUNDED);
-        payment.setRefundedAt(LocalDateTime.now());
+        payment.setRefundedAt(LocalDateTime.now(KYIV_ZONE));
         return paymentRepository.save(payment);
     }
 

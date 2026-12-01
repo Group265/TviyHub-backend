@@ -38,6 +38,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class BookingService {
     private static final LocalTime HUB_OPEN_TIME = LocalTime.of(9, 0);
+    private static final LocalTime HUB_MIDDAY_TIME = LocalTime.of(14, 0);
     private static final LocalTime HUB_CLOSE_TIME = LocalTime.of(19, 0);
     private static final long MIN_HOURLY_BOOKING_HOURS = 1;
     private static final long MAX_HOURLY_BOOKING_HOURS = 4;
@@ -84,7 +85,7 @@ public class BookingService {
         Workspace workspace = workspaceRepository.findByIdForUpdate(requestDto.workspaceId())
                 .orElseThrow(() -> new ResourceNotFoundException("Workspace with ID " + requestDto.workspaceId() + " not found"));
 
-        if (workspace.getType() == Workspace.WorkspaceType.MEETING_ROOM && requestDto.bookingType() == Tariff.BookingType.DAILY) {
+        if (workspace.getType() == Workspace.WorkspaceType.MEETING_ROOM && requestDto.bookingType() != Tariff.BookingType.HOURLY) {
             throw new BadRequestException("The meeting room can be booked by the hour only.");
         }
 
@@ -108,40 +109,9 @@ public class BookingService {
                 })
                 .toList();
 
-        LocalTime start;
-        LocalTime end;
-
-        if (!isDaily) {
-            start = requestDto.startTime();
-            end = requestDto.endTime();
-
-            if (start == null || end == null || !end.isAfter(start)) {
-                throw new BadRequestException("Invalid time slot: end time must be after start time");
-            }
-
-            if (start.getMinute() != 0 || end.getMinute() != 0) {
-                throw new BadRequestException("Hourly booking is restricted to fixed 1-hour slots. Minutes must be 00.");
-            }
-
-            if (!isAdmin) {
-                if (start.isBefore(HUB_OPEN_TIME) || end.isAfter(HUB_CLOSE_TIME)) {
-                    throw new BadRequestException(
-                            String.format("Clients can only book between %s and %s", HUB_OPEN_TIME, HUB_CLOSE_TIME)
-                    );
-                }
-            }
-
-            long hours = Duration.between(start, end).toHours();
-            if (hours < MIN_HOURLY_BOOKING_HOURS || hours > MAX_HOURLY_BOOKING_HOURS) {
-                throw new BadRequestException(
-                        String.format("Hourly booking must be between %d and %d hours",
-                        MIN_HOURLY_BOOKING_HOURS, MAX_HOURLY_BOOKING_HOURS)
-                );
-            }
-        } else {
-            start = HUB_OPEN_TIME;
-            end = HUB_CLOSE_TIME;
-        }
+        LocalTime[] slot = resolveAndValidateTimeSlot(requestDto, isAdmin);
+        LocalTime start = slot[0];
+        LocalTime end = slot[1];
 
         List<Booking> bookingsToSave = new ArrayList<>();
         for (LocalDate date : validDates) {
@@ -279,33 +249,16 @@ public class BookingService {
             throw new BadRequestException("The meeting room can be booked by the hour only.");
         }
 
-        boolean isDaily = requestDto.bookingType() == Tariff.BookingType.DAILY;
-        long hours = 0;
-
-        if (!isDaily) {
-            LocalTime start = requestDto.startTime();
-            LocalTime end = requestDto.endTime();
-
-            if (start == null || end == null || !end.isAfter(start)) {
-                throw new BadRequestException("Invalid time slot: end time must be after start time");
-            }
-
-            if (start.getMinute() != 0 || end.getMinute() != 0) {
-                throw new BadRequestException("Hourly booking is restricted to fixed 1-hour slots. Minutes must be 00.");
-            }
-
-            hours = Duration.between(start, end).toHours();
-            if (hours < MIN_HOURLY_BOOKING_HOURS || hours > MAX_HOURLY_BOOKING_HOURS) {
-                throw new BadRequestException(String.format("Hourly booking must be between %d and %d hours",
-                        MIN_HOURLY_BOOKING_HOURS, MAX_HOURLY_BOOKING_HOURS)
-                );
-            }
-        }
+        LocalTime[] slot = resolveAndValidateTimeSlot(requestDto, true);
+        long hours = Duration.between(slot[0], slot[1]).toHours();
 
         Tariff tariff = tariffRepository.findByWorkspaceTypeAndBookingType(workspace.getType(), requestDto.bookingType())
                 .orElseThrow(() -> new ResourceNotFoundException("Tariff not found for this resource and booking type"));
 
-        return isDaily
+        boolean isFixedPackage = requestDto.bookingType() == Tariff.BookingType.DAILY
+                || requestDto.bookingType() == Tariff.BookingType.HALF_DAY;
+
+        return isFixedPackage
                 ? tariff.getPrice()
                 : tariff.getPrice().multiply(BigDecimal.valueOf(hours));
     }
@@ -350,4 +303,50 @@ public class BookingService {
         Booking saved = bookingRepository.save(booking);
         return bookingMapper.toDto(saved);
     }
+
+    private LocalTime[] resolveAndValidateTimeSlot(BookingRequestDto requestDto, boolean isAdmin) {
+        Tariff.BookingType type = requestDto.bookingType();
+
+        if (type == Tariff.BookingType.DAILY) {
+            return new LocalTime[]{HUB_OPEN_TIME, HUB_CLOSE_TIME};
+        }
+
+        LocalTime start = requestDto.startTime();
+        LocalTime end = requestDto.endTime();
+
+        if (start == null || end == null || !end.isAfter(start)) {
+            throw new BadRequestException("Invalid time slot: end time must be after start time");
+        }
+
+        if (type == Tariff.BookingType.HALF_DAY) {
+            boolean isMorningShift = start.equals(HUB_OPEN_TIME) && end.equals(HUB_MIDDAY_TIME);
+            boolean isAfternoonShift = start.equals(HUB_MIDDAY_TIME) && end.equals(HUB_CLOSE_TIME);
+
+            if (!isMorningShift && !isAfternoonShift) {
+                throw new BadRequestException("Half-day booking must be either 09:00-14:00 or 14:00-19:00");
+            }
+            return new LocalTime[]{start, end};
+        }
+
+        if (start.getMinute() != 0 || end.getMinute() != 0) {
+            throw new BadRequestException("Hourly booking is restricted to fixed 1-hour slots. Minutes must be 00.");
+        }
+
+        if (!isAdmin && (start.isBefore(HUB_OPEN_TIME) || end.isAfter(HUB_CLOSE_TIME))) {
+            throw new BadRequestException(
+                    String.format("Clients can only book between %s and %s", HUB_OPEN_TIME, HUB_CLOSE_TIME)
+            );
+        }
+
+        long hours = Duration.between(start, end).toHours();
+        if (hours < MIN_HOURLY_BOOKING_HOURS || hours > MAX_HOURLY_BOOKING_HOURS) {
+            throw new BadRequestException(
+                    String.format("Hourly booking must be between %d and %d hours",
+                            MIN_HOURLY_BOOKING_HOURS, MAX_HOURLY_BOOKING_HOURS)
+            );
+        }
+
+        return new LocalTime[]{start, end};
+    }
+
 }

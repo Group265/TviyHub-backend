@@ -12,7 +12,7 @@ import java.util.List;
 
 @Service
 @RequiredArgsConstructor
-public class TariffService {
+public class    TariffService {
 
     private final TariffRepository tariffRepository;
     private final TariffMapper tariffMapper;
