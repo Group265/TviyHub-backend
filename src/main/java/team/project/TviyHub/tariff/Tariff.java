@@ -50,6 +50,7 @@ public class Tariff {
 
     public enum BookingType {
         HOURLY,
+        HALF_DAY,
         DAILY,
         SUBSCRIPTION
     }
