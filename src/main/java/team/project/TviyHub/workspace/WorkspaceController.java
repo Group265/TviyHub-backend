@@ -87,4 +87,22 @@ public class WorkspaceController {
         workspaceService.deleteWorkspace(id);
         return ResponseEntity.noContent().build();
     }
+
+    @GetMapping(value = "/workspaces/floorplan", produces = "application/json")
+    @Operation(summary = "Get hall floorplan layout", description = "Retrieve saved floorplan grid configuration")
+    public ResponseEntity<String> getFloorplan() {
+        String json = workspaceService.getFloorplanJson();
+        if (json == null || json.isBlank()) {
+            return ResponseEntity.noContent().build();
+        }
+        return ResponseEntity.ok(json);
+    }
+
+    @PutMapping(value = "/admin/workspaces/floorplan", consumes = "application/json", produces = "application/json")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Save hall floorplan layout", description = "Update floorplan grid configuration. Restricted to admins.")
+    public ResponseEntity<String> saveFloorplan(@RequestBody String configJson) {
+        return ResponseEntity.ok(workspaceService.saveFloorplanJson(configJson));
+    }
+
 }
