@@ -1,0 +1,19 @@
+databaseChangeLog:
+  - changeSet:
+      id: 17-1-create-floorplan-settings-table
+      author: acidden
+      changes:
+        - createTable:
+            tableName: floorplan_settings
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: config_json
+                  type: TEXT
+                  constraints:
+                    nullable: false
