@@ -128,13 +128,13 @@ public class SubscriptionService {
             throw new ForbiddenException("You can only cancel your own subscriptions");
         }
 
-        LocalDateTime nowInKyiv = LocalDateTime.now(KYIV_ZONE);
-        LocalDateTime subscriptionStart = subscription.getStartDate().atTime(LocalTime.of(9, 0));
-
-        if (nowInKyiv.plusHours(24).isAfter(subscriptionStart)) {
-            throw new BadRequestException("Subscriptions can only be cancelled by client at least 24 hours before the start time");
+        if (subscription.getStatus() == Subscription.SubscriptionStatus.ACTIVE) {
+            LocalDateTime nowInKyiv = LocalDateTime.now(KYIV_ZONE);
+            LocalDateTime subscriptionStart = subscription.getStartDate().atTime(LocalTime.of(9, 0));
+            if (nowInKyiv.plusHours(24).isAfter(subscriptionStart)) {
+                throw new BadRequestException("Active subscriptions can only be cancelled by client at least 24 hours before the start time");
+            }
         }
-
         return performCancellation(subscription);
     }
 
