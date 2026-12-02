@@ -1,10 +1,5 @@
 package team.project.TviyHub.workspace;
 
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.util.List;
-
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,6 +9,10 @@ import team.project.TviyHub.exception.ConflictException;
 import team.project.TviyHub.exception.ResourceNotFoundException;
 import team.project.TviyHub.subscription.SubscriptionRepository;
 import team.project.TviyHub.workspace.dto.WorkspaceRequest;
+
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -26,7 +25,6 @@ public class WorkspaceService {
     private final BookingRepository bookingRepository;
     private final SubscriptionRepository subscriptionRepository;
     private final FloorplanSettingsRepository floorplanSettingsRepository;
-    private final ObjectMapper objectMapper;
 
     @Transactional(readOnly = true)
     public List<Workspace> getAllActiveWorkspaces() {
@@ -77,9 +75,7 @@ public class WorkspaceService {
 
     @Transactional
     public String saveFloorplanJson(String configJson) {
-        try {
-            objectMapper.readTree(configJson); // Проверяем, что пришёл валидный JSON
-        } catch (Exception e) {
+        if (configJson == null || configJson.isBlank() || !configJson.trim().startsWith("{")) {
             throw new BadRequestException("Invalid floorplan JSON format");
         }
 
