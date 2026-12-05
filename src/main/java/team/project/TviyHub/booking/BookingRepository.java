@@ -9,8 +9,13 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import team.project.TviyHub.payment.Payment;
+import org.springframework.data.jpa.repository.EntityGraph;
 
 public interface BookingRepository extends JpaRepository<Booking, Long> {
+
+    @Override
+    @EntityGraph(attributePaths = {"user", "workspace", "payment"})
+    List<Booking> findAll();
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
@@ -28,6 +33,7 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
             @Param("statuses") List<Booking.BookingStatus> statuses
     );
 
+    @EntityGraph(attributePaths = {"user", "workspace", "payment"})
     List<Booking> findByUserId(Long userId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
