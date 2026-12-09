@@ -71,6 +71,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/webhooks/stripe").permitAll()
 						.requestMatchers(HttpMethod.POST, "/api/auth/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/workspaces/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/schedule").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/tariffs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/closed-days/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/events/**").permitAll()

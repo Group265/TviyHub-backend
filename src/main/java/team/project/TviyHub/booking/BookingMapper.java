@@ -4,6 +4,7 @@ import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import team.project.TviyHub.booking.dto.BookingRequestDto;
 import team.project.TviyHub.booking.dto.BookingResponseDto;
+import team.project.TviyHub.config.HubSchedule;
 import team.project.TviyHub.config.MapStructConfig;
 import team.project.TviyHub.user.User;
 import team.project.TviyHub.workspace.Workspace;
@@ -37,7 +38,7 @@ public interface BookingMapper {
         if (booking.getCreatedAt() == null) {
             return null;
         }
-        LocalTime start = booking.getStartTime() != null ? booking.getStartTime() : LocalTime.of(9, 0);
+        LocalTime start = booking.getStartTime() != null ? booking.getStartTime() : HubSchedule.OPEN_TIME;
         LocalDateTime bookingStart = LocalDateTime.of(booking.getBookingDate(), start);
         LocalDateTime plus24Hours = booking.getCreatedAt().plusHours(24);
         return plus24Hours.isBefore(bookingStart) ? plus24Hours : bookingStart;

@@ -9,16 +9,14 @@ import team.project.TviyHub.payment.Payment;
 
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.ZoneId;
 import java.util.List;
+
+import static team.project.TviyHub.config.HubSchedule.*;
 
 @Component
 @RequiredArgsConstructor
 @Slf4j
 public class BookingScheduler {
-    private static final LocalTime DEFAULT_START_TIME = LocalTime.of(9, 0);
-    private static final LocalTime DEFAULT_END_TIME = LocalTime.of(19, 0);
-    private static final ZoneId KYIV_ZONE = ZoneId.of("Europe/Kyiv");
 
     private final BookingRepository bookingRepository;
 
@@ -36,7 +34,7 @@ public class BookingScheduler {
 
         int cancelledCount = 0;
         for (Booking booking : unpaidBookings) {
-            LocalTime start = booking.getStartTime() != null ? booking.getStartTime() : DEFAULT_START_TIME;
+            LocalTime start = booking.getStartTime() != null ? booking.getStartTime() : OPEN_TIME;
             LocalDateTime bookingStart = LocalDateTime.of(booking.getBookingDate(), start);
             LocalDateTime plus24Hours = booking.getCreatedAt().plusHours(24);
 
@@ -65,7 +63,7 @@ public class BookingScheduler {
 
         int completedCount = 0;
         for (Booking booking : confirmedBookings) {
-            LocalTime end = booking.getEndTime() != null ? booking.getEndTime() : DEFAULT_END_TIME;
+            LocalTime end = booking.getEndTime() != null ? booking.getEndTime() : CLOSE_TIME;
             LocalDateTime bookingEnd = LocalDateTime.of(booking.getBookingDate(), end);
 
             if (!nowInKyiv.isBefore(bookingEnd)) {

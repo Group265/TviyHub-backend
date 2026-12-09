@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import team.project.TviyHub.booking.Booking;
+import team.project.TviyHub.config.HubSchedule;
 import team.project.TviyHub.exception.ConflictException;
 import team.project.TviyHub.exception.ResourceNotFoundException;
 import team.project.TviyHub.payment.dto.PaymentCompletedEvent;
@@ -27,11 +28,12 @@ import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import static team.project.TviyHub.config.HubSchedule.KYIV_ZONE;
+
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class PaymentService {
-    private static final ZoneId KYIV_ZONE = ZoneId.of("Europe/Kyiv");
 
     private final PaymentRepository paymentRepository;
     private final StripeGateway stripeGateway;
@@ -291,7 +293,7 @@ public class PaymentService {
 
         if (payment.getBooking() != null) {
             Booking booking = payment.getBooking();
-            LocalTime start = booking.getStartTime() != null ? booking.getStartTime() : LocalTime.of(9, 0);
+            LocalTime start = booking.getStartTime() != null ? booking.getStartTime() : HubSchedule.OPEN_TIME;
             ZonedDateTime bookingStart = LocalDateTime.of(booking.getBookingDate(), start).atZone(KYIV_ZONE);
             ZonedDateTime createdPlus24h = booking.getCreatedAt().plusHours(24).atZone(KYIV_ZONE);
 
@@ -302,7 +304,7 @@ public class PaymentService {
         if (payment.getSubscription() != null) {
             Subscription sub = payment.getSubscription();
             ZonedDateTime createdPlus24h = sub.getCreatedAt().plusHours(24).atZone(KYIV_ZONE);
-            ZonedDateTime startDayClose = sub.getStartDate().atTime(19, 0).atZone(KYIV_ZONE);
+            ZonedDateTime startDayClose = sub.getStartDate().atTime(HubSchedule.CLOSE_TIME).atZone(KYIV_ZONE);
 
             ZonedDateTime deadline = createdPlus24h.isBefore(startDayClose) ? createdPlus24h : startDayClose;
             return Math.max(minExpiresAt, Math.min(deadline.toEpochSecond(), maxExpiresAt));
