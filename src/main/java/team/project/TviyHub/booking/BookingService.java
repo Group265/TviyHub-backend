@@ -10,6 +10,7 @@ import team.project.TviyHub.booking.dto.BookingRequestDto;
 import team.project.TviyHub.booking.dto.BookingResponseDto;
 import team.project.TviyHub.booking.dto.WorkspaceAvailabilityDto;
 import team.project.TviyHub.closedday.ClosedDayService;
+import team.project.TviyHub.config.HubSchedule;
 import team.project.TviyHub.event.EventRepository;
 import team.project.TviyHub.exception.BadRequestException;
 import team.project.TviyHub.exception.ConflictException;
@@ -28,12 +29,10 @@ import team.project.TviyHub.workspace.Workspace;
 import team.project.TviyHub.workspace.WorkspaceRepository;
 
 import java.math.BigDecimal;
-import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -41,14 +40,10 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class BookingService {
-    private static final LocalTime HUB_OPEN_TIME = LocalTime.of(9, 0);
-    private static final LocalTime HUB_MIDDAY_TIME = LocalTime.of(14, 0);
-    private static final LocalTime HUB_CLOSE_TIME = LocalTime.of(19, 0);
     private static final long MIN_HOURLY_BOOKING_HOURS = 1;
     private static final long MAX_HOURLY_BOOKING_HOURS = 4;
     private static final long DAILY_CANCELLATION_HOURS_BEFORE = 24;
     private static final long HOURLY_CANCELLATION_HOURS_BEFORE = 2;
-    private static final ZoneId KYIV_ZONE = ZoneId.of("Europe/Kyiv");
 
     private final BookingRepository bookingRepository;
     private final WorkspaceRepository workspaceRepository;
@@ -59,6 +54,7 @@ public class BookingService {
     private final EventRepository eventRepository;
     private final BookingMapper bookingMapper;
     private final EntityManager entityManager;
+    private final HubSchedule hubSchedule;
 
     @Transactional(readOnly = true)
     public List<BookingResponseDto> getAllBookings(Long filterUserId, User currentUser) {
@@ -105,8 +101,7 @@ public class BookingService {
                     if (closedDayService.isDateClosed(date)) {
                         throw new ConflictException("The hub is closed on " + date + " (holiday, repair or special event)");
                     }
-                    DayOfWeek dayOfWeek = date.getDayOfWeek();
-                    if (dayOfWeek == DayOfWeek.SATURDAY || dayOfWeek == DayOfWeek.SUNDAY) {
+                    if (hubSchedule.isWeekend(date)) {
                         throw new BadRequestException("The hub is closed on weekends (" + date + "). Booking is unavailable.");
                     }
                     return true;
@@ -183,19 +178,19 @@ public class BookingService {
 
     @Transactional(readOnly = true)
     public List<WorkspaceAvailabilityDto> checkWorkspaceAvailability(LocalDate date, LocalTime startTime, LocalTime endTime) {
-        if (closedDayService.isDateClosed(date) || eventRepository.existsByEventDate(date)) {
+        if (hubSchedule.isWeekend(date) || closedDayService.isDateClosed(date) || eventRepository.existsByEventDate(date)) {
             return workspaceRepository.findAll().stream()
                     .map(w -> new WorkspaceAvailabilityDto(w.getId(), w.getName(), w.getType(), false))
                     .toList();
         }
 
-        LocalTime effectiveStart = (startTime != null) ? startTime : HUB_OPEN_TIME;
-        LocalTime effectiveEnd = (endTime != null) ? endTime : HUB_CLOSE_TIME;
+        LocalTime effectiveStart = (startTime != null) ? startTime : hubSchedule.getOpenTime();
+        LocalTime effectiveEnd = (endTime != null) ? endTime : hubSchedule.getCloseTime();
 
         if (!effectiveEnd.isAfter(effectiveStart)) {
             throw new BadRequestException("Invalid time slot: end time must be after start time");
         }
-        if (effectiveStart.isBefore(HUB_OPEN_TIME) || effectiveEnd.isAfter(HUB_CLOSE_TIME)) {
+        if (effectiveStart.isBefore(hubSchedule.getOpenTime()) || effectiveEnd.isAfter(hubSchedule.getCloseTime())) {
             return workspaceRepository.findAll().stream()
                     .map(w -> new WorkspaceAvailabilityDto(w.getId(), w.getName(), w.getType(), false))
                     .toList();
@@ -223,8 +218,8 @@ public class BookingService {
                             break;
                         }
 
-                        LocalTime existingStart = booking.getStartTime() != null ? booking.getStartTime() : HUB_OPEN_TIME;
-                        LocalTime existingEnd = booking.getEndTime() != null ? booking.getEndTime() : HUB_CLOSE_TIME;
+                        LocalTime existingStart = booking.getStartTime() != null ? booking.getStartTime() : hubSchedule.getOpenTime();
+                        LocalTime existingEnd = booking.getEndTime() != null ? booking.getEndTime() : hubSchedule.getCloseTime();
 
                         if (effectiveStart.isBefore(existingEnd) && effectiveEnd.isAfter(existingStart)) {
                             isAvailable = false;
@@ -276,8 +271,8 @@ public class BookingService {
             throw new BadRequestException("Booking is already cancelled");
         }
 
-        LocalDateTime nowInKyiv = LocalDateTime.now(KYIV_ZONE);
-        LocalTime startTime = booking.getStartTime() != null ? booking.getStartTime() : HUB_OPEN_TIME;
+        LocalDateTime nowInKyiv = LocalDateTime.now(HubSchedule.KYIV_ZONE);
+        LocalTime startTime = booking.getStartTime() != null ? booking.getStartTime() : hubSchedule.getOpenTime();
         LocalDateTime bookingStart = LocalDateTime.of(booking.getBookingDate(), startTime);
 
         if (!nowInKyiv.isBefore(bookingStart)) {
@@ -312,7 +307,7 @@ public class BookingService {
         Tariff.BookingType type = requestDto.bookingType();
 
         if (type == Tariff.BookingType.DAILY) {
-            return new LocalTime[]{HUB_OPEN_TIME, HUB_CLOSE_TIME};
+            return new LocalTime[]{hubSchedule.getOpenTime(), hubSchedule.getCloseTime()};
         }
 
         LocalTime start = requestDto.startTime();
@@ -323,8 +318,8 @@ public class BookingService {
         }
 
         if (type == Tariff.BookingType.HALF_DAY) {
-            boolean isMorningShift = start.equals(HUB_OPEN_TIME) && end.equals(HUB_MIDDAY_TIME);
-            boolean isAfternoonShift = start.equals(HUB_MIDDAY_TIME) && end.equals(HUB_CLOSE_TIME);
+            boolean isMorningShift = start.equals(hubSchedule.getOpenTime()) && end.equals(hubSchedule.getMiddayTime());
+            boolean isAfternoonShift = start.equals(hubSchedule.getMiddayTime()) && end.equals(hubSchedule.getCloseTime());
 
             if (!isMorningShift && !isAfternoonShift) {
                 throw new BadRequestException("Half-day booking must be either 09:00-14:00 or 14:00-19:00");
@@ -336,9 +331,9 @@ public class BookingService {
             throw new BadRequestException("Hourly booking is restricted to fixed 1-hour slots. Minutes must be 00.");
         }
 
-        if (!isAdmin && (start.isBefore(HUB_OPEN_TIME) || end.isAfter(HUB_CLOSE_TIME))) {
+        if (!isAdmin && (start.isBefore(hubSchedule.getOpenTime()) || end.isAfter(hubSchedule.getCloseTime()))) {
             throw new BadRequestException(
-                    String.format("Clients can only book between %s and %s", HUB_OPEN_TIME, HUB_CLOSE_TIME)
+                    String.format("Clients can only book between %s and %s", hubSchedule.getOpenTime(), hubSchedule.getCloseTime())
             );
         }
 

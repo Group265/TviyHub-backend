@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import team.project.TviyHub.booking.Booking;
 import team.project.TviyHub.booking.BookingRepository;
+import team.project.TviyHub.config.HubSchedule;
 import team.project.TviyHub.exception.BadRequestException;
 import team.project.TviyHub.exception.ConflictException;
 import team.project.TviyHub.exception.ForbiddenException;
@@ -30,13 +31,14 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 
+import static team.project.TviyHub.config.HubSchedule.KYIV_ZONE;
+
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class SubscriptionService {
     private static final BigDecimal MONTHLY_SUBSCRIPTION_PRICE = BigDecimal.valueOf(3500.00);
     private static final int SUBSCRIPTION_DURATION_MONTHS = 1;
-    private static final ZoneId KYIV_ZONE = ZoneId.of("Europe/Kyiv");
 
     private final SubscriptionRepository subscriptionRepository;
     private final WorkspaceRepository workspaceRepository;
@@ -134,7 +136,7 @@ public class SubscriptionService {
 
         if (subscription.getStatus() == Subscription.SubscriptionStatus.ACTIVE) {
             LocalDateTime nowInKyiv = LocalDateTime.now(KYIV_ZONE);
-            LocalDateTime subscriptionStart = subscription.getStartDate().atTime(LocalTime.of(9, 0));
+            LocalDateTime subscriptionStart = subscription.getStartDate().atTime(HubSchedule.OPEN_TIME);
             if (nowInKyiv.plusHours(24).isAfter(subscriptionStart)) {
                 throw new BadRequestException("Active subscriptions can only be cancelled by client at least 24 hours before the start time");
             }
@@ -226,5 +228,4 @@ public class SubscriptionService {
             }
         });
     }
-
 }

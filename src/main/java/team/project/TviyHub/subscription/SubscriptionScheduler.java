@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import team.project.TviyHub.config.HubSchedule;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -17,7 +18,6 @@ import java.util.List;
 @RequiredArgsConstructor
 @Slf4j
 public class SubscriptionScheduler {
-    private static final LocalTime HUB_CLOSE_TIME = LocalTime.of(19, 0);
 
     private final SubscriptionRepository subscriptionRepository;
 
@@ -34,7 +34,7 @@ public class SubscriptionScheduler {
         int cancelledCount = 0;
         for (Subscription sub : pendingSubscriptions) {
             LocalDateTime plus24Hours = sub.getCreatedAt().plusHours(24);
-            LocalDateTime startDayClose = sub.getStartDate().atTime(HUB_CLOSE_TIME);
+            LocalDateTime startDayClose = sub.getStartDate().atTime(HubSchedule.CLOSE_TIME);
             LocalDateTime deadline = plus24Hours.isBefore(startDayClose) ? plus24Hours : startDayClose;
 
             if (!nowInKyiv.isBefore(deadline)) {
@@ -52,7 +52,7 @@ public class SubscriptionScheduler {
     public void expireCompletedSubscriptions() {
         log.info("Starting background process to expire completed subscriptions...");
 
-        LocalDate todayInKyiv = LocalDate.now(ZoneId.of("Europe/Kyiv"));
+        LocalDate todayInKyiv = LocalDate.now(HubSchedule.KYIV_ZONE);
 
         List<Subscription> outdatedSubscriptions = subscriptionRepository
                 .findByStatusAndEndDateBefore(Subscription.SubscriptionStatus.ACTIVE, todayInKyiv);
