@@ -174,19 +174,6 @@ public class PaymentService {
         });
     }
 
-    @Transactional
-    public Payment confirmRefund(Long id) {
-        Payment payment = getPaymentById(id);
-
-        if (payment.getStatus() != Payment.PaymentStatus.REFUND_PENDING) {
-            throw new ConflictException("Only payments with REFUND_PENDING status can be confirmed as refunded");
-        }
-
-        payment.setStatus(Payment.PaymentStatus.REFUNDED);
-        payment.setRefundedAt(LocalDateTime.now(KYIV_ZONE));
-        return paymentRepository.save(payment);
-    }
-
     public void handleStripeWebhook(String payload, String sigHeader) {
         Event event = stripeGateway.parseWebhookEvent(payload, sigHeader);
 
@@ -322,5 +309,36 @@ public class PaymentService {
         }
 
         return maxExpiresAt;
+    }
+
+    public Payment confirmRefund(Long id) {
+        Payment payment = transactionTemplate.execute(status -> {
+            Payment p = paymentRepository.findById(id)
+                    .orElseThrow(() -> new ResourceNotFoundException("Payment not found with id: " + id));
+
+            if (p.getStatus() != Payment.PaymentStatus.REFUND_PENDING) {
+                throw new ConflictException("Only payments with REFUND_PENDING status can be confirmed as refunded");
+            }
+            return p;
+        });
+
+        boolean isStripe = payment.getPaymentMethod() == Payment.PaymentMethod.STRIPE
+                || (payment.getExternalTransactionId() != null && payment.getExternalTransactionId().startsWith("cs_"));
+
+        if (isStripe) {
+            String sessionId = payment.getExternalTransactionId();
+            if (sessionId == null || sessionId.isBlank()) {
+                throw new IllegalStateException("Missing Stripe session ID for payment: " + payment.getId());
+            }
+            stripeGateway.refundPayment(sessionId, payment.getAmount(), "refund-payment-" + payment.getId());
+            log.info("Stripe refund succeeded for payment {} (amount: {} UAH)", payment.getId(), payment.getAmount());
+        }
+
+        return transactionTemplate.execute(status -> {
+            Payment p = getPaymentById(id);
+            p.setStatus(Payment.PaymentStatus.REFUNDED);
+            p.setRefundedAt(LocalDateTime.now(KYIV_ZONE));
+            return paymentRepository.save(p);
+        });
     }
 }
