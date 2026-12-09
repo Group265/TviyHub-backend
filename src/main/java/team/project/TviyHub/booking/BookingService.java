@@ -2,6 +2,8 @@ package team.project.TviyHub.booking;
 
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import team.project.TviyHub.booking.dto.BookingRequestDto;
@@ -14,6 +16,7 @@ import team.project.TviyHub.exception.ConflictException;
 import team.project.TviyHub.exception.ForbiddenException;
 import team.project.TviyHub.exception.ResourceNotFoundException;
 import team.project.TviyHub.payment.Payment;
+import team.project.TviyHub.payment.dto.PaymentCompletedEvent;
 import team.project.TviyHub.subscription.Subscription;
 import team.project.TviyHub.subscription.SubscriptionRepository;
 import team.project.TviyHub.tariff.Tariff;
@@ -34,6 +37,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class BookingService {
@@ -349,4 +353,20 @@ public class BookingService {
         return new LocalTime[]{start, end};
     }
 
+    @EventListener
+    public void onPaymentCompleted(PaymentCompletedEvent event) {
+        if (event.bookingId() == null) {
+            return;
+        }
+
+        bookingRepository.findById(event.bookingId()).ifPresent(booking -> {
+            if (booking.getStatus() == Booking.BookingStatus.CANCELLED) {
+                log.error("CRITICAL: Payment {} succeeded for already CANCELLED booking {}. Manual refund required!",
+                        event.paymentId(), booking.getId());
+            } else {
+                booking.setStatus(Booking.BookingStatus.CONFIRMED);
+                bookingRepository.save(booking);
+            }
+        });
+    }
 }

@@ -2,6 +2,8 @@ package team.project.TviyHub.subscription;
 
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import team.project.TviyHub.booking.Booking;
@@ -11,6 +13,7 @@ import team.project.TviyHub.exception.ConflictException;
 import team.project.TviyHub.exception.ForbiddenException;
 import team.project.TviyHub.exception.ResourceNotFoundException;
 import team.project.TviyHub.payment.Payment;
+import team.project.TviyHub.payment.dto.PaymentCompletedEvent;
 import team.project.TviyHub.subscription.dto.SubscriptionRequest;
 import team.project.TviyHub.subscription.dto.SubscriptionResponse;
 import team.project.TviyHub.tariff.Tariff;
@@ -27,6 +30,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SubscriptionService {
@@ -205,4 +209,22 @@ public class SubscriptionService {
 
         return subscriptionMapper.toDto(saved);
     }
+
+    @EventListener
+    public void onPaymentCompleted(PaymentCompletedEvent event) {
+        if (event.subscriptionId() == null) {
+            return;
+        }
+
+        subscriptionRepository.findById(event.subscriptionId()).ifPresent(sub -> {
+            if (sub.getStatus() == Subscription.SubscriptionStatus.CANCELLED) {
+                log.error("CRITICAL: Payment {} succeeded for already CANCELLED subscription {}. Manual refund required!",
+                        event.paymentId(), sub.getId());
+            } else {
+                sub.setStatus(Subscription.SubscriptionStatus.ACTIVE);
+                subscriptionRepository.save(sub);
+            }
+        });
+    }
+
 }
