@@ -19,7 +19,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @Import(TestcontainersConfig.class)
-@SpringBootTest
+@SpringBootTest(properties = {
+        "app.bootstrap-admin.enabled=true",
+        "app.bootstrap-admin.email=admin@admin.com",
+        "app.bootstrap-admin.password=12345678"
+})
 @AutoConfigureMockMvc
 class AdminBootstrapTest {
 
