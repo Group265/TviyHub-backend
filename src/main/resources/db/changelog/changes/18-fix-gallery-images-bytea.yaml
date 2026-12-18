@@ -1,0 +1,8 @@
+databaseChangeLog:
+  - changeSet:
+      id: 17-fix-gallery-images-bytea
+      author: acidden
+      changes:
+        - sql:
+            sql: |
+              ALTER TABLE gallery_images ALTER COLUMN data TYPE bytea USING NULL;

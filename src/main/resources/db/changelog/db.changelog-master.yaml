@@ -33,5 +33,8 @@ databaseChangeLog:
       file: db/changelog/changes/16-add-refunded-at-to-payments.yaml
   - include:
       file: db/changelog/changes/17-create-floorplan-settings.yaml
+  - include:
+      file: db/changelog/changes/18-fix-gallery-images-bytea.yaml
+
 
 
