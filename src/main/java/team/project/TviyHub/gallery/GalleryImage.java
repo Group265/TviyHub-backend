@@ -37,7 +37,7 @@ public class GalleryImage {
 	private int sizeBytes;
 
 	@JdbcTypeCode(SqlTypes.VARBINARY)
-	@Column(nullable = false, columnDefinition = "LONGBLOB")
+	@Column(name = "data", nullable = false)
 	private byte[] data;
 
 	/** The admin who uploaded the photo; null if that user was deleted. */

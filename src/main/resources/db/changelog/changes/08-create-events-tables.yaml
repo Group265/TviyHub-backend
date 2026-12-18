@@ -56,7 +56,7 @@ databaseChangeLog:
 
               - column:
                   name: created_at
-                  type: DATETIME(6)
+                  type: TIMESTAMP(6)
                   constraints:
                     nullable: false
 
@@ -144,13 +144,13 @@ databaseChangeLog:
 
               - column:
                   name: created_at
-                  type: DATETIME(6)
+                  type: TIMESTAMP(6)
                   constraints:
                     nullable: false
 
               - column:
                   name: reviewed_at
-                  type: DATETIME(6)
+                  type: TIMESTAMP(6)
 
               - column:
                   name: reviewed_by

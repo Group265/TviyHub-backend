@@ -55,13 +55,13 @@ databaseChangeLog:
 
               - column:
                   name: expires_at
-                  type: DATETIME(6)
+                  type: TIMESTAMP(6)
                   constraints:
                     nullable: false
 
               - column:
                   name: created_at
-                  type: DATETIME(6)
+                  type: TIMESTAMP(6)
                   constraints:
                     nullable: false
 
